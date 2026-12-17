@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hand Tremor Recorder</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    max-width: 650px;
+    margin: 30px auto;
+    padding: 20px;
+    background: #f4f6f8;
+    color: #222;
+  }
+  h1 { text-align: center; }
+  .panel {
+    background: white;
+    padding: 20px;
+    border-radius: 12px;
+    margin-bottom: 15px;
+  }
+  .reading {
+    font-size: 22px;
+    margin: 12px 0;
+    font-family: monospace;
+  }
+  button {
+    padding: 15px;
+    margin: 5px 2px;
+    border: 0;
+    border-radius: 8px;
+    font-size: 16px;
+    cursor: pointer;
+  }
+  #start { background: #1677d2; color: white; }
+  #stop { background: #c83d3d; color: white; }
+  #save { background: #21834a; color: white; }
+</style>
+</head>
+<body>
+
+<h1>Hand Tremor Recorder</h1>
+
+<div class="panel">
+  <p id="status">Waiting for sensor permission</p>
+  <button id="start">Start Recording</button>
+  <button id="stop">Stop</button>
+  <button id="save">Download CSV</button>
+</div>
+
+<div class="panel">
+  <h3>Live Accelerometer Data (m/s²)</h3>
+  <div class="reading" id="x">X: --</div>
+  <div class="reading" id="y">Y: --</div>
+  <div class="reading" id="z">Z: --</div>
+  <div class="reading" id="elapsed">Time: 0 seconds</div>
+  <div class="reading" id="samples">Samples: 0</div>
+</div>
+
+<script>
+let recording = false;
+let data = [];
+let startTime = 0;
+let lastUpdate = 0;
+
+const status = document.getElementById("status");
+
+async function startRecording() {
+  if (!window.DeviceMotionEvent) {
+    status.textContent = "Motion sensors are not supported.";
+    return;
+  }
+
+  try {
+    if (typeof DeviceMotionEvent.requestPermission === "function") {
+      const permission =
+        await DeviceMotionEvent.requestPermission();
+
+      if (permission !== "granted") {
+        status.textContent = "Sensor permission denied.";
+        return;
+      }
+    }
+
+    data = [];
+    startTime = performance.now();
+    recording = true;
+    status.textContent = "Recording...";
+  } catch (error) {
+    status.textContent = "Permission error: " + error.message;
+  }
+}
+
+function recordMotion(event) {
+  if (!recording) return;
+
+  const now = performance.now();
+  const a = event.acceleration;
+  const g = event.accelerationIncludingGravity;
+  const r = event.rotationRate;
+
+  const row = {
+    elapsed_ms: now - startTime,
+
+    // Gravity-corrected acceleration, when available
+    ax: a ? a.x : null,
+    ay: a ? a.y : null,
+    az: a ? a.z : null,
+
+    // Acceleration including gravity
+    gx: g ? g.x : null,
+    gy: g ? g.y : null,
+    gz: g ? g.z : null,
+
+    // Gyroscope rotation rates
+    rx: r ? r.alpha : null,
+    ry: r ? r.beta : null,
+    rz: r ? r.gamma : null,
+
+    interval_ms: event.interval
+  };
+
+  data.push(row);
+
+  document.getElementById("x").textContent =
+    "X: " + (a?.x ?? "--");
+  document.getElementById("y").textContent =
+    "Y: " + (a?.y ?? "--");
+  document.getElementById("z").textContent =
+    "Z: " + (a?.z ?? "--");
+
+  document.getElementById("elapsed").textContent =
+    "Time: " + ((now - startTime) / 1000).toFixed(1) + " seconds";
+
+  document.getElementById("samples").textContent =
+    "Samples: " + data.length;
+}
+
+function stopRecording() {
+  recording = false;
+  status.textContent =
+    "Recording stopped. " + data.length + " samples collected.";
+}
+
+function downloadCSV() {
+  if (data.length === 0) {
+    status.textContent = "No data to download.";
+    return;
+  }
+
+  const headers = Object.keys(data[0]);
+  const rows = data.map(row =>
+    headers.map(key => row[key] ?? "").join(",")
+  );
+
+  const csv = [headers.join(","), ...rows].join("\n");
+  const blob = new Blob([csv], {
+    type: "text/csv;charset=utf-8"
+  });
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = "hand_tremor_data.csv";
+  link.click();
+
+  URL.revokeObjectURL(url);
+}
+
+document.getElementById("start").addEventListener(
+  "click", startRecording
+);
+
+document.getElementById("stop").addEventListener(
+  "click", stopRecording
+);
+
+document.getElementById("save").addEventListener(
+  "click", downloadCSV
+);
+
+window.addEventListener("devicemotion", recordMotion);
+</script>
+</body>
+</html>
